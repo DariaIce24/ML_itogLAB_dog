@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.py[cod]
+.idea/
+*.cache
+runs/
+dataset/
+test_photos/
+фото/
+Записка/
+Примеры/
+Ultralytics/
+backups/

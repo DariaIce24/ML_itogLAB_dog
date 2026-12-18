@@ -1,0 +1,885 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Детектирование собак и классификация пород</title>
+<meta name="description" content="Сервис на YOLO26n: находит собак на фото, определяет породу, возраст и прогнозирует рост и вес.">
+<style>
+    :root {
+        color-scheme: light;
+        --paper: #f6f1e8;
+        --surface: #fffdf9;
+        --surface-soft: #fbf7ef;
+        --ink: #221a12;
+        --ink-soft: #4c4034;
+        --muted: #80715f;
+        --line: #e7dccd;
+        --line-strong: #d8c9b5;
+        --accent: #b45309;
+        --accent-dark: #8a3d06;
+        --accent-soft: #fbeedb;
+        --pek: #d97706;
+        --chin: #be123c;
+        --tib: #0f766e;
+        --shadow: 0 24px 54px -44px rgba(70, 45, 20, .6);
+        --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif;
+        --display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif;
+        --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+        font-family: var(--font);
+        color: var(--ink);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+        margin: 0;
+        min-height: 100vh;
+        background:
+            radial-gradient(1000px 480px at 86% -18%, rgba(217, 119, 6, .13), transparent 64%),
+            var(--paper);
+        -webkit-font-smoothing: antialiased;
+    }
+    a { color: inherit; }
+    button, input, output { font: inherit; }
+    [hidden] { display: none !important; }
+    .wrap { width: min(1180px, calc(100% - 40px)); margin: 0 auto; }
+
+    .intro {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 28px;
+        padding: 24px 0 16px;
+    }
+    .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0 0 8px;
+        color: var(--accent-dark);
+        font-size: .6rem;
+        font-weight: 700;
+        letter-spacing: .15em;
+        text-transform: uppercase;
+    }
+    .eyebrow::before { content: ""; width: 18px; height: 1.5px; background: var(--accent); }
+    .intro h1 {
+        margin: 0 0 7px;
+        font-family: var(--display);
+        font-size: clamp(1.55rem, 2.7vw, 2.1rem);
+        font-weight: 750;
+        line-height: 1.08;
+        letter-spacing: -.035em;
+    }
+    .lead { max-width: 62ch; margin: 0; color: var(--ink-soft); font-size: .8rem; line-height: 1.5; }
+    .facts {
+        display: flex;
+        flex: 0 0 auto;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .facts li { padding: 0 16px; border-left: 1px solid var(--line); text-align: right; }
+    .facts li:last-child { padding-right: 0; }
+    .facts b {
+        display: block;
+        font-family: var(--display);
+        font-size: 1.25rem;
+        font-weight: 750;
+        line-height: 1;
+        letter-spacing: -.03em;
+    }
+    .facts span { display: block; margin-top: 4px; color: var(--muted); font-size: .58rem; white-space: nowrap; }
+
+    .studio-grid {
+        display: grid;
+        grid-template-columns: 300px minmax(0, 1fr);
+        gap: 16px;
+        align-items: stretch;
+        scroll-margin-top: 72px;
+    }
+    .control-card,
+    .result-card {
+        min-width: 0;
+        background: var(--surface);
+        border: 1px solid var(--line-strong);
+        border-radius: 13px;
+        box-shadow: var(--shadow);
+    }
+    .control-card { display: flex; flex-direction: column; gap: 13px; padding: 15px; }
+    .control-section { display: flex; flex-direction: column; gap: 7px; }
+    .control-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+    .label {
+        color: var(--muted);
+        font-size: .55rem;
+        font-weight: 700;
+        letter-spacing: .13em;
+        text-transform: uppercase;
+    }
+    .formats { color: var(--muted); font-family: var(--mono); font-size: .52rem; }
+    .drop {
+        display: block;
+        min-height: 100px;
+        padding: 13px 10px;
+        border: 1px dashed var(--line-strong);
+        border-radius: 9px;
+        background: #fdfaf4;
+        text-align: center;
+        cursor: pointer;
+        transition: border-color .15s, background .15s;
+    }
+    .drop:hover, .drop.is-drag { border-color: var(--accent); background: #fff8ed; }
+    .drop.is-filled {
+        min-height: 0;
+        padding: 8px;
+        border-style: solid;
+        border-color: var(--line);
+        background: var(--surface-soft);
+        text-align: left;
+    }
+    .drop-empty { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+    .drop-icon {
+        width: 27px;
+        height: 27px;
+        margin-bottom: 5px;
+        display: grid;
+        place-items: center;
+        border-radius: 6px;
+        background: var(--accent-soft);
+        color: var(--accent);
+    }
+    .drop-title { color: var(--ink-soft); font-size: .71rem; font-weight: 600; }
+    .drop-sub { color: var(--muted); font-size: .6rem; }
+    .drop-filled { display: flex; align-items: center; gap: 9px; min-width: 0; }
+    .drop-filled img {
+        width: 46px;
+        height: 46px;
+        flex: 0 0 auto;
+        object-fit: cover;
+        border-radius: 6px;
+        border: 1px solid var(--line);
+    }
+    .file-meta { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+    .file-meta .name {
+        overflow: hidden;
+        color: var(--ink);
+        font-size: .69rem;
+        font-weight: 650;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .file-meta .size { color: var(--muted); font-size: .58rem; font-variant-numeric: tabular-nums; }
+    .file-meta .change {
+        margin-top: 2px;
+        width: max-content;
+        color: var(--accent-dark);
+        font-size: .56rem;
+        font-weight: 600;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+    }
+    .threshold-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+    .threshold-head label { color: var(--ink-soft); font-size: .68rem; font-weight: 600; }
+    .threshold-head output {
+        color: var(--accent-dark);
+        font-family: var(--mono);
+        font-size: .64rem;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+    }
+    input[type="range"] {
+        width: 100%;
+        height: 3px;
+        margin: 4px 0 2px;
+        border-radius: 999px;
+        background: #e6dccd;
+        outline: none;
+        appearance: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+        width: 13px;
+        height: 13px;
+        border-radius: 50%;
+        background: var(--accent);
+        border: 2px solid var(--surface);
+        box-shadow: 0 0 0 1px var(--accent);
+        cursor: pointer;
+        appearance: none;
+    }
+    input[type="range"]::-moz-range-thumb {
+        width: 11px;
+        height: 11px;
+        border-radius: 50%;
+        background: var(--accent);
+        border: 2px solid var(--surface);
+        box-shadow: 0 0 0 1px var(--accent);
+        cursor: pointer;
+    }
+    .presets {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        overflow: hidden;
+        border: 1px solid var(--line-strong);
+        border-radius: 6px;
+        background: var(--surface);
+    }
+    .presets button {
+        padding: 5px 0;
+        color: var(--muted);
+        background: transparent;
+        border: 0;
+        border-right: 1px solid var(--line);
+        font-family: var(--mono);
+        font-size: .59rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background .15s, color .15s;
+    }
+    .presets button:last-child { border-right: 0; }
+    .presets button:hover { color: var(--accent-dark); background: var(--accent-soft); }
+    .presets button.active { color: #fff; background: var(--accent); }
+    .primary {
+        width: 100%;
+        min-height: 38px;
+        padding: 0 12px;
+        color: #fff;
+        background: var(--accent);
+        border: 1px solid var(--accent);
+        border-radius: 7px;
+        font-size: .73rem;
+        font-weight: 650;
+        cursor: pointer;
+        transition: background .15s, border-color .15s;
+    }
+    .primary:hover { background: var(--accent-dark); border-color: var(--accent-dark); }
+    .primary:disabled { opacity: .62; cursor: wait; }
+    .breeds-list { display: flex; flex-direction: column; gap: 5px; }
+    .breed-row { display: flex; align-items: center; gap: 7px; color: var(--ink-soft); font-size: .65rem; }
+    .swatch { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 2px; }
+    .swatch.pek { background: var(--pek); }
+    .swatch.chin { background: var(--chin); }
+    .swatch.tib { background: var(--tib); }
+    .breed-row small {
+        margin-left: auto;
+        color: var(--muted);
+        font-family: var(--mono);
+        font-size: .52rem;
+    }
+    .models-list {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        padding-top: 10px;
+        border-top: 1px solid var(--line);
+    }
+    .model-row {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+        color: var(--ink-soft);
+        font-size: .63rem;
+    }
+    .model-row code { color: var(--muted); font-family: var(--mono); font-size: .54rem; }
+    .control-hint {
+        margin: auto 0 0;
+        padding-top: 9px;
+        border-top: 1px solid var(--line);
+        color: var(--muted);
+        font-size: .56rem;
+        line-height: 1.45;
+    }
+    .control-hint b { color: var(--ink-soft); font-weight: 600; }
+
+    .result-card { display: flex; flex-direction: column; padding: 14px; }
+    .result-top {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        padding-bottom: 9px;
+        margin-bottom: 10px;
+        border-bottom: 1px solid var(--line);
+    }
+    .result-label {
+        display: block;
+        margin-bottom: 2px;
+        color: var(--muted);
+        font-size: .55rem;
+        font-weight: 700;
+        letter-spacing: .13em;
+        text-transform: uppercase;
+    }
+    .status { min-height: 1.1em; margin: 0; color: var(--muted); font-size: .73rem; }
+    .status b { color: var(--ink); font-weight: 650; }
+    .download {
+        padding: 4px 9px;
+        color: var(--accent-dark);
+        background: var(--surface);
+        border: 1px solid var(--line-strong);
+        border-radius: 6px;
+        font-size: .6rem;
+        font-weight: 600;
+        text-decoration: none;
+        white-space: nowrap;
+        transition: border-color .15s, background .15s;
+    }
+    .download:hover { border-color: var(--accent); background: var(--accent-soft); }
+    .result-body {
+        flex: 1;
+        min-height: 0;
+        min-width: 0;
+        display: grid;
+        grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+        gap: 12px;
+    }
+    .result-body:has(.found[hidden]) { grid-template-columns: minmax(0, 1fr); }
+    .canvas {
+        position: relative;
+        min-width: 0;
+        min-height: 380px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background-color: #f8f3ea;
+        background-image: radial-gradient(rgba(180, 83, 9, .1) 1px, transparent 1px);
+        background-size: 17px 17px;
+    }
+    .canvas:has(img:not([hidden])) {
+        border-color: #2a2118;
+        background-color: #14100c;
+        background-image: none;
+    }
+    .canvas:has(img:not([hidden]))::before {
+        content: "";
+        position: absolute;
+        inset: -8%;
+        background-image: var(--shot, none);
+        background-position: center;
+        background-size: cover;
+        filter: blur(26px) brightness(.5) saturate(.84);
+    }
+    .canvas img {
+        position: relative;
+        z-index: 1;
+        display: block;
+        width: auto;
+        height: auto;
+        max-width: 100%;
+        max-height: 100%;
+        object-fit: contain;
+        box-shadow: 0 16px 40px rgba(0, 0, 0, .45);
+    }
+    .placeholder {
+        position: relative;
+        z-index: 1;
+        max-width: 34ch;
+        padding: 20px;
+        color: var(--muted);
+        font-size: .72rem;
+        line-height: 1.5;
+        text-align: center;
+    }
+    .placeholder svg { display: block; margin: 0 auto 10px; color: #c9b79f; }
+    .placeholder b {
+        display: block;
+        margin-bottom: 3px;
+        color: var(--ink-soft);
+        font-size: .76rem;
+        font-weight: 650;
+    }
+    .loading {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        color: var(--muted);
+        font-size: .7rem;
+    }
+    .spinner {
+        width: 19px;
+        height: 19px;
+        border-radius: 50%;
+        border: 2px solid #e3d8c7;
+        border-top-color: var(--accent);
+        animation: spin .8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .found {
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        min-width: 0;
+        min-height: 0;
+        max-height: 380px;
+        padding-right: 2px;
+        overflow-x: hidden;
+        overflow-y: auto;
+    }
+    .found-item {
+        --breed: #d97706;
+        flex: 0 0 auto;
+        padding: 8px 10px;
+        border: 1px solid var(--line);
+        border-left: 3px solid var(--breed);
+        border-radius: 9px;
+        background: #fffefb;
+    }
+    .found-item.pekingese { --breed: var(--pek); }
+    .found-item.chin { --breed: var(--chin); }
+    .found-item.tibetan { --breed: var(--tib); }
+    .found-head { display: flex; align-items: center; gap: 7px; }
+    .breed-dot { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: var(--breed); }
+    .found-head b { font-size: .8rem; font-weight: 650; letter-spacing: -.005em; }
+    .conf {
+        margin-left: auto;
+        padding: 2px 6px;
+        border-radius: 4px;
+        background: var(--breed);
+        color: #fff;
+        font-family: var(--mono);
+        font-size: .62rem;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+    }
+    .age-row { display: flex; align-items: center; gap: 7px; margin-top: 5px; }
+    .age-pill {
+        padding: 2px 7px;
+        border-radius: 999px;
+        background: #f0e9de;
+        color: var(--ink-soft);
+        font-size: .59rem;
+        font-weight: 700;
+    }
+    .age-pill.puppy { background: var(--accent-soft); color: var(--accent-dark); }
+    .age-note { color: var(--muted); font-size: .57rem; }
+    .metrics {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 2px 10px;
+        margin: 6px 0 0;
+        padding-top: 6px;
+        border-top: 1px solid var(--line);
+    }
+    .metrics dt { color: var(--muted); font-size: .59rem; }
+    .metrics dd {
+        margin: 0;
+        color: var(--ink-soft);
+        font-size: .64rem;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        text-align: right;
+    }
+    .found-note { margin: 1px 2px 0; color: var(--muted); font-size: .56rem; line-height: 1.45; }
+
+    .strip {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 12px;
+        margin: 0 0 14px;
+    }
+    .strip div {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 12px 14px;
+        border: 1px solid var(--line-strong);
+        border-radius: 11px;
+        background: var(--surface);
+        box-shadow: var(--shadow);
+        font-size: .72rem;
+        font-weight: 600;
+        color: var(--ink-soft);
+        line-height: 1.35;
+    }
+    .strip b {
+        flex: 0 0 auto;
+        display: grid;
+        place-items: center;
+        width: 30px;
+        height: 30px;
+        border-radius: 8px;
+        background: var(--accent-soft);
+        color: var(--accent-dark);
+        font-family: var(--mono);
+        font-size: .66rem;
+        letter-spacing: .02em;
+    }
+
+    .site-footer {
+        margin-top: 14px;
+        border-top: 1px solid var(--line);
+        background: rgba(255, 253, 249, .5);
+    }
+    .footer-inner {
+        width: min(1180px, calc(100% - 40px));
+        margin: 0 auto;
+        padding: 13px 0 18px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+        color: var(--muted);
+        font-size: .58rem;
+    }
+    .footer-inner b { color: var(--ink-soft); font-weight: 650; }
+
+    @media (max-width: 1020px) {
+        .intro { flex-direction: column; align-items: flex-start; gap: 14px; }
+        .facts li:first-child { padding-left: 0; border-left: 0; }
+        .studio-grid { grid-template-columns: 1fr; }
+        .result-body,
+        .result-body:has(.found[hidden]) { grid-template-columns: 1fr; }
+        .found { max-height: none; }
+        .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 620px) {
+        .wrap, .footer-inner { width: calc(100% - 28px); }
+        .intro { padding: 16px 0 14px; }
+        .intro h1 { font-size: 1.55rem; }
+        .lead { font-size: .74rem; }
+        .facts li { padding: 0 12px; }
+        .facts b { font-size: 1.05rem; }
+        .control-card, .result-card { padding: 12px; }
+        .canvas { min-height: 280px; }
+        .strip { grid-template-columns: 1fr; }
+        .footer-inner { flex-direction: column; align-items: flex-start; gap: 4px; }
+    }
+</style>
+</head>
+<body>
+<main id="top" class="wrap">
+    <section class="intro">
+        <div>
+            <p class="eyebrow">Компьютерное зрение для кинологии</p>
+            <h1>Детектирование собак и классификация пород</h1>
+            <p class="lead">Загрузите фото — сервис найдёт собак, определит породу и возраст, прогнозирует рост и вес. Фото обрабатывается на сервере сервиса и не сохраняется.</p>
+        </div>
+        <ul class="facts">
+            <li><b>3</b><span>породы</span></li>
+            <li><b>2</b><span>модели YOLO</span></li>
+        </ul>
+    </section>
+
+    <section class="strip" aria-label="Как работает сервис">
+        <div><b>01</b><span>YOLO26n находит каждую собаку на снимке</span></div>
+        <div><b>02</b><span>Определяет породу по трём классам</span></div>
+        <div><b>03</b><span>YOLO26n-cls оценивает возраст</span></div>
+        <div><b>04</b><span>Прогнозирует рост в холке и вес</span></div>
+    </section>
+
+    <section id="studio" class="studio-grid" aria-label="Проверка фотографии">
+        <form id="form" class="control-card">
+            <div class="control-section">
+                <div class="control-head">
+                    <span class="label">Фотография</span>
+                    <span class="formats">JPG · PNG</span>
+                </div>
+                <label id="drop" class="drop" for="photo">
+                    <input id="photo" type="file" accept="image/jpeg,image/png" hidden>
+                    <div id="dropEmpty" class="drop-empty">
+                        <span class="drop-icon">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none"
+                                 stroke="currentColor" stroke-width="1.8"
+                                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M12 16V4"/><path d="m7 9 5-5 5 5"/>
+                                <path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>
+                            </svg>
+                        </span>
+                        <span class="drop-title">Перетащите фото</span>
+                        <span class="drop-sub">или выберите файл на компьютере</span>
+                    </div>
+                    <div id="dropFilled" class="drop-filled" hidden>
+                        <img id="preview" alt="Предпросмотр выбранного фото">
+                        <div class="file-meta">
+                            <span id="fileName" class="name"></span>
+                            <span id="fileSize" class="size"></span>
+                            <span class="change">Заменить фото</span>
+                        </div>
+                    </div>
+                </label>
+            </div>
+
+            <div class="control-section">
+                <div class="threshold-head">
+                    <label for="confidence">Порог уверенности</label>
+                    <output id="confOut" for="confidence">0,05</output>
+                </div>
+                <input id="confidence" type="range" min="0.05" max="0.90" step="0.05" value="0.05">
+                <div class="presets">
+                    <button type="button" data-conf="0.05">0,05</button>
+                    <button type="button" data-conf="0.10">0,10</button>
+                    <button type="button" data-conf="0.25">0,25</button>
+                </div>
+            </div>
+
+            <button id="submit" type="submit" class="primary">Определить породу</button>
+
+            <div class="control-section">
+                <span class="label">Породы и цвет рамки</span>
+                <div class="breeds-list">
+                    <div class="breed-row"><i class="swatch pek"></i>Пекинес<small>Pekingese</small></div>
+                    <div class="breed-row"><i class="swatch chin"></i>Японский хин<small>Japanese chin</small></div>
+                    <div class="breed-row"><i class="swatch tib"></i>Тибетский спаниель<small>Tibetan spaniel</small></div>
+                </div>
+            </div>
+
+            <div class="models-list">
+                <span class="label">Модели</span>
+                <div class="model-row"><span>Рамки и породы</span><code>YOLO26n</code></div>
+                <div class="model-row"><span>Возраст</span><code>YOLO26n-cls</code></div>
+            </div>
+
+            <p class="control-hint"><b>JPG или PNG.</b> Обработка идёт на сервере сервиса.<br>Фото не сохраняется после ответа.</p>
+        </form>
+
+        <div class="result-card">
+            <div class="result-top">
+                <div>
+                    <span class="result-label">Результат</span>
+                    <p id="status" class="status" role="status" aria-live="polite">Готово к проверке</p>
+                </div>
+                <a id="download" class="download" download="dogs_result.jpg" hidden>Скачать фото</a>
+            </div>
+            <div class="result-body">
+                <div class="canvas">
+                    <div id="placeholder" class="placeholder">
+                        <svg width="42" height="42" viewBox="0 0 48 48" fill="none"
+                             stroke="currentColor" stroke-width="1.6"
+                             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="9" y="11" width="30" height="26" rx="3"/>
+                            <circle cx="18" cy="20" r="2.4"/>
+                            <path d="m11 33 8.5-9 6 6.5 4-4.5L39 34"/>
+                        </svg>
+                        <b id="placeholderTitle">Здесь появится фото с рамками</b>
+                        <span id="placeholderText">Загрузите снимок и нажмите «Определить породу».</span>
+                    </div>
+                    <div id="loading" class="loading" hidden>
+                        <span class="spinner"></span>
+                        <span>Модель смотрит на фото…</span>
+                    </div>
+                    <img id="annotated" alt="Фото с найденными собаками" hidden>
+                </div>
+                <div id="found" class="found" hidden></div>
+            </div>
+        </div>
+    </section>
+
+</main>
+
+<footer class="site-footer">
+    <div class="footer-inner">
+        <span><b>Детектирование собак и классификация пород</b> · учебный проект · FastAPI · Ultralytics YOLO26n</span>
+        <span>Пекинес · японский хин · тибетский спаниель</span>
+    </div>
+</footer>
+
+<script>
+    const form = document.querySelector('#form');
+    const photo = document.querySelector('#photo');
+    const drop = document.querySelector('#drop');
+    const dropEmpty = document.querySelector('#dropEmpty');
+    const dropFilled = document.querySelector('#dropFilled');
+    const preview = document.querySelector('#preview');
+    const fileName = document.querySelector('#fileName');
+    const fileSize = document.querySelector('#fileSize');
+    const confidence = document.querySelector('#confidence');
+    const confOut = document.querySelector('#confOut');
+    const submit = document.querySelector('#submit');
+    const placeholder = document.querySelector('#placeholder');
+    const placeholderTitle = document.querySelector('#placeholderTitle');
+    const placeholderText = document.querySelector('#placeholderText');
+    const loading = document.querySelector('#loading');
+    const annotated = document.querySelector('#annotated');
+    const canvas = document.querySelector('.canvas');
+    const found = document.querySelector('#found');
+    const status = document.querySelector('#status');
+    const download = document.querySelector('#download');
+    const presets = document.querySelectorAll('.presets button');
+
+    const labels = {
+        Pekingese: ['Пекинес', 'pekingese'],
+        'Tibetan spaniel': ['Тибетский спаниель', 'tibetan'],
+        'Japanese chin': ['Японский хин', 'chin']
+    };
+
+    let currentFile = null;
+
+    function fmtSize(bytes) {
+        if (bytes < 1024) return bytes + ' Б';
+        if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + ' КБ';
+        return (bytes / 1024 / 1024).toFixed(1) + ' МБ';
+    }
+
+    function breedLabel(name) {
+        return labels[name] || [name, 'other'];
+    }
+
+    function setPlaceholder(title, text) {
+        placeholderTitle.textContent = title;
+        placeholderText.textContent = text;
+    }
+
+    function resetResult() {
+        status.textContent = 'Готово к проверке';
+        placeholder.hidden = false;
+        setPlaceholder(
+            'Здесь появится фото с рамками',
+            'Загрузите снимок и нажмите «Определить породу».'
+        );
+        loading.hidden = true;
+        annotated.hidden = true;
+        found.hidden = true;
+        download.hidden = true;
+        canvas.style.removeProperty('--shot');
+    }
+
+    function showFile(file) {
+        if (!file) return;
+        if (!/^image\/(jpeg|png)$/.test(file.type)) {
+            status.textContent = 'Выберите JPG или PNG.';
+            return;
+        }
+        currentFile = file;
+        preview.src = URL.createObjectURL(file);
+        fileName.textContent = file.name;
+        fileSize.textContent = fmtSize(file.size);
+        dropEmpty.hidden = true;
+        dropFilled.hidden = false;
+        drop.classList.add('is-filled');
+        resetResult();
+    }
+
+    function setConfidence(value) {
+        confidence.value = value;
+        confOut.textContent = Number(value).toFixed(2).replace('.', ',');
+        const min = Number(confidence.min);
+        const max = Number(confidence.max);
+        const pct = ((Number(value) - min) / (max - min)) * 100;
+        confidence.style.background =
+            `linear-gradient(to right, var(--accent) 0 ${pct}%, #e6dccd ${pct}% 100%)`;
+        presets.forEach(btn => {
+            btn.classList.toggle('active', Number(btn.dataset.conf) === Number(value));
+        });
+    }
+
+    function renderFound(items) {
+        found.innerHTML = items.map(item => {
+            const [text, kind] = breedLabel(item.breed);
+            const age = item.age && item.age !== '—' ? item.age : null;
+            const isPuppy = age === 'щенок';
+            const ageLabel = age ? (isPuppy ? 'Щенок' : 'Взрослая') : 'Возраст не определён';
+            const ageNote = age && item.age_confidence != null
+                ? `уверенность ${Math.round(item.age_confidence * 100)}%`
+                : 'нет данных';
+            return `<article class="found-item ${kind}">
+                <div class="found-head">
+                    <span class="breed-dot" aria-hidden="true"></span>
+                    <b>${text}</b>
+                    <span class="conf">${Math.round(item.confidence * 100)}%</span>
+                </div>
+                <div class="age-row">
+                    <span class="age-pill${isPuppy ? ' puppy' : ''}">${ageLabel}</span>
+                    <span class="age-note">${ageNote}</span>
+                </div>
+                <dl class="metrics">
+                    <dt>Рост в холке (прогноз)</dt><dd>${item.height_cm || '—'}</dd>
+                    <dt>Вес (прогноз)</dt><dd>${item.weight_kg || '—'}</dd>
+                    <dt>Рамка</dt><dd>${item.width} × ${item.height} px</dd>
+                    <dt>Доля кадра</dt><dd>${String(item.share).replace('.', ',')}%</dd>
+                </dl>
+            </article>`;
+        }).join('') + `<p class="found-note">Возраст, рост и вес — прогноз модели по породе
+            и внешнему виду. Рамка и доля кадра измерены по снимку.</p>`;
+        found.hidden = !items.length;
+    }
+
+    photo.addEventListener('change', () => showFile(photo.files[0]));
+
+    ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, event => {
+        event.preventDefault();
+        drop.classList.add('is-drag');
+    }));
+    ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, event => {
+        event.preventDefault();
+        drop.classList.remove('is-drag');
+    }));
+    drop.addEventListener('drop', event => {
+        const file = event.dataTransfer.files[0];
+        if (!file) return;
+        try {
+            photo.files = event.dataTransfer.files;
+        } catch (error) {
+            currentFile = file;
+        }
+        showFile(file);
+    });
+
+    confidence.addEventListener('input', () => setConfidence(confidence.value));
+    presets.forEach(btn => btn.addEventListener('click', () => setConfidence(btn.dataset.conf)));
+    setConfidence(0.05);
+
+    form.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (!currentFile) {
+            status.textContent = 'Сначала выберите фотографию.';
+            return;
+        }
+
+        submit.disabled = true;
+        submit.textContent = 'Смотрю…';
+        placeholder.hidden = true;
+        loading.hidden = false;
+        annotated.hidden = true;
+        found.hidden = true;
+        download.hidden = true;
+        status.textContent = 'Модель обрабатывает фотографию…';
+
+        try {
+            const response = await fetch(`/detect?confidence=${confidence.value}`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/octet-stream'},
+                body: currentFile
+            });
+            const data = await response.json();
+            if (!response.ok) {
+                throw new Error(typeof data.detail === 'string' ? data.detail : 'Ошибка обработки.');
+            }
+
+            loading.hidden = true;
+            if (data.count) {
+                status.innerHTML = `Найдено: <b>${data.count}</b>`;
+                renderFound(data.detections || []);
+            } else {
+                status.textContent = 'Собаки не найдены — попробуйте порог ниже.';
+                renderFound([]);
+                placeholder.hidden = false;
+                setPlaceholder(
+                    'Собаки не найдены',
+                    'Попробуйте снизить порог уверенности или выбрать другое фото.'
+                );
+            }
+
+            const src = `data:image/jpeg;base64,${data.image}`;
+            annotated.src = src;
+            annotated.hidden = false;
+            canvas.style.setProperty('--shot', `url("${src}")`);
+            download.href = src;
+            download.hidden = false;
+        } catch (error) {
+            loading.hidden = true;
+            placeholder.hidden = false;
+            setPlaceholder('Не удалось обработать фото', error.message);
+            status.textContent = error.message;
+        } finally {
+            submit.disabled = false;
+            submit.textContent = 'Определить породу';
+        }
+    });
+</script>
+</body>
+</html>

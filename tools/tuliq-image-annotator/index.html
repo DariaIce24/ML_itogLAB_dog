@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Tuliq Image Annotator — Offline</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="app-header__title">
+      <span class="brand">tuliq</span>
+      <span class="app-name">Image Annotator <em>· Offline</em></span>
+    </div>
+    <p class="app-header__tagline">
+      Draw bounding box annotations on your images and export as YOLO, COCO, Pascal VOC, or VIA CSV —
+      100% offline, nothing ever leaves this computer.
+    </p>
+  </header>
+
+  <main class="layout">
+    <!-- LEFT: image sources + thumbnail filmstrip -->
+    <section class="panel panel--left">
+      <label class="field-label">Images<span class="field-hint">Arrow keys to navigate</span></label>
+
+      <div class="input-row">
+        <label class="btn btn--file">
+          Add images
+          <input type="file" id="file-input" accept="image/*" multiple hidden />
+        </label>
+        <label class="btn btn--file btn--secondary">
+          Add a folder
+          <input type="file" id="folder-input" webkitdirectory multiple hidden />
+        </label>
+      </div>
+      <p class="error-text" id="load-error"></p>
+
+      <div class="thumb-list" id="thumb-list"></div>
+    </section>
+
+    <!-- CENTER: shape toolbar + canvas -->
+    <section class="panel panel--center">
+      <div class="toolbar" id="shape-toolbar"></div>
+      <p class="muted small" id="shape-hint"></p>
+
+      <div class="canvas-wrap" id="canvas-wrap">
+        <div class="image-meta" id="image-meta"></div>
+        <canvas id="canvas"></canvas>
+        <div class="canvas-empty" id="canvas-empty">Add images to start annotating</div>
+      </div>
+      <p class="muted small" id="no-class-hint">Add a class on the right before drawing boxes.</p>
+    </section>
+
+    <!-- RIGHT: classes, region review, export -->
+    <section class="panel panel--right">
+      <div class="block">
+        <label class="field-label">Classes</label>
+        <div class="class-list" id="class-list"></div>
+        <div class="input-row">
+          <input type="text" id="class-input" placeholder="Add a class" class="text-input" />
+          <button type="button" id="add-class-btn" class="btn">Add</button>
+        </div>
+        <p class="error-text" id="class-error"></p>
+      </div>
+
+      <div class="block">
+        <label class="field-label">Boxes on this image<span class="field-hint">Delete/Backspace to remove selected</span></label>
+        <div class="region-list" id="region-list"></div>
+      </div>
+
+      <div class="block">
+        <label class="field-label" id="export-label">Export <span id="export-count" class="muted"></span></label>
+        <select id="export-format" class="text-input">
+          <option value="yolo">YOLO (.txt)</option>
+          <option value="coco">COCO (.json)</option>
+          <option value="pascal-voc">Pascal VOC (.xml)</option>
+          <option value="via-csv">VIA CSV (.csv)</option>
+        </select>
+        <button type="button" id="export-btn" class="btn btn--primary btn--block">Export</button>
+        <p class="muted small" id="format-note">Point and polyline boxes aren't valid detection boxes for this format and will be skipped.</p>
+        <p class="warn-text" id="export-note"></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    Runs entirely offline — nothing you load here is ever uploaded or sent anywhere.
+    Part of the <a href="https://www.tuliq.app" target="_blank" rel="noopener">Tuliq</a> toolset — see README.txt for details.
+  </footer>
+
+  <script src="assets/jszip.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
