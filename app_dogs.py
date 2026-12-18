@@ -222,7 +222,7 @@ def create_app(weights):
     age_models = _load_age_models()
     app = FastAPI(title="Детектирование собак и классификация пород")
 
-    @app.get("/")
+    @app.api_route("/", methods=["GET", "HEAD"])
     def home():
         return FileResponse(ROOT / "templates" / "dogs.html")
 
@@ -336,17 +336,20 @@ def create_app(weights):
     return app
 
 
-if __name__ == "__main__":
-    # На сайт попадает один готовый файл весов; папка runs/ для запуска
-    # не нужна и на сервер не переносится.
-    weights = ROOT / "weights" / "dog_best.pt"
-    if not weights.exists():
-        raise SystemExit(f"Не найден файл весов: {weights}")
+WEIGHTS = ROOT / "weights" / "dog_best.pt"
+if not WEIGHTS.exists():
+    raise RuntimeError(f"Не найден файл весов: {WEIGHTS}")
 
-    # Локально сервис слушает только этот компьютер; на хостинге адрес и
-    # порт задаются переменными окружения.
+# Приложение создаётся при импорте, поэтому его можно запускать стандартно:
+# uvicorn app_dogs:app --host 0.0.0.0 --port $PORT
+app = create_app(WEIGHTS)
+
+
+if __name__ == "__main__":
+    # Локальный запуск: python app_dogs.py. На хостинге используется
+    # команда uvicorn app_dogs:app --host 0.0.0.0 --port $PORT.
     uvicorn.run(
-        create_app(weights),
+        app,
         host=os.environ.get("HOST", "127.0.0.1"),
         port=int(os.environ.get("PORT", "8000")),
     )
