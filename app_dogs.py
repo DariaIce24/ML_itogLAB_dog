@@ -218,6 +218,18 @@ def create_app(weights):
     age_models = _load_age_models()
     app = FastAPI(title="Детектирование собак и классификация пород")
 
+    # Служебная проверка доступности сервиса.
+    @app.api_route("/health", methods=["GET", "HEAD"], include_in_schema=False)
+    def health():
+        return {"status": "ok"}
+
+    # Иконка вкладки браузера.
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon():
+        return FileResponse(
+            ROOT / "templates" / "favicon.ico", media_type="image/x-icon"
+        )
+
     # Главная страница; HEAD нужен health-check хостинга.
     @app.api_route("/", methods=["GET", "HEAD"])
     def home():

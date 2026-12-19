@@ -201,6 +201,7 @@ python app_dogs.py
 ```text
 app_dogs.py
 templates/dogs.html
+templates/favicon.ico
 weights/dog_best.pt
 weights/age_best.pt
 weights/age_best_prev.pt
