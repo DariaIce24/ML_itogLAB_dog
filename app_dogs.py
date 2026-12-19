@@ -19,33 +19,31 @@ import torch
 from ultralytics import YOLO
 from ultralytics.engine.results import Boxes
 
-# Размер входа при проверке. Модель обучена на 512, но на бытовых кадрах
-# вход 448 устойчивее: собака занимает разную часть кадра, и небольшое
-# уменьшение не даёт потереться деталям морды.
+# Вход детектора на сайте: модель обучена на 512, но 448 устойчивее на бытовых кадрах.
 IMAGE_SIZE = 448
 
-# Ориентировочные признаки взрослых собак по стандартам пород.
+# Ориентировочные рост и вес взрослых собак по породам.
 BREED_TRAITS = {
     "Pekingese": {"height": "15–23 см", "weight": "3–6 кг"},
     "Japanese chin": {"height": "20–27 см", "weight": "2–4 кг"},
     "Tibetan spaniel": {"height": "24–30 см", "weight": "4–7 кг"},
 }
 
-# Прогноз для щенка: та же порода, но рост и вес ещё не достигли взрослых.
+# Прогноз для щенка: та же порода, меньшие рост и вес.
 PUPPY_TRAITS = {
     "Pekingese": {"height": "12–18 см", "weight": "1,5–3 кг"},
     "Japanese chin": {"height": "15–20 см", "weight": "1–2 кг"},
     "Tibetan spaniel": {"height": "18–24 см", "weight": "2–4 кг"},
 }
 
-AGE_HEAD = ROOT / "weights" / "age_best.pt"
-AGE_BACKUP = ROOT / "weights" / "age_best_prev.pt"
-AGE_SIZE = 224
-AGE_THRESHOLD = 0.45
+AGE_HEAD = ROOT / "weights" / "age_best.pt"  # основной классификатор возраста
+AGE_BACKUP = ROOT / "weights" / "age_best_prev.pt"  # второй набор весов для усреднения
+AGE_SIZE = 224  # вход классификатора возраста
+AGE_THRESHOLD = 0.45  # вероятность щенка для ответа «щенок»
 
 
 def _load_age_models():
-    """Два набора весов YOLO26n-cls: их оценки возраста усредняются."""
+    """Загружает доступные наборы весов классификатора возраста."""
     models = []
     for path in (AGE_HEAD, AGE_BACKUP):
         if not path.exists():
@@ -66,6 +64,7 @@ def _puppy_index(model):
     for index, name in items:
         if str(name).lower() == "puppy":
             return int(index)
+    # Если имя класса не найдено, щенок — второй класс.
     return 1
 
 # Цвета рамок совпадают с цветами пород в интерфейсе.
@@ -78,6 +77,7 @@ FALLBACK_COLOR = (120, 113, 108)
 
 
 def _iou(a, b):
+    """IoU двух рамок [x1, y1, x2, y2]."""
     iw = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
     ih = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
     inter = iw * ih
@@ -99,13 +99,7 @@ def _cover(a, b):
 
 
 def _dedupe(xyxy, conf, threshold=0.6):
-    """Убирает почти одинаковые рамки и рамки-«группы» на одной собаке.
-
-    Сравниваем рамки независимо от класса: иначе на одной собаке
-    остаются рамки двух похожих пород. Если менее уверенная рамка почти
-    целиком лежит внутри другой или содержит её с большим запасом по
-    площади, это дубль или общая рамка на нескольких собаках.
-    """
+    """Убирает дубли рамок и менее уверенные общие рамки вокруг одной собаки."""
     if len(xyxy) == 0:
         return []
     order = conf.argsort()[::-1]
@@ -120,8 +114,7 @@ def _dedupe(xyxy, conf, threshold=0.6):
             area_a = (a[2] - a[0]) * (a[3] - a[1])
             area_b = (b[2] - b[0]) * (b[3] - b[1])
             coverage, _ = _cover(a, b)
-            # Отбрасываем только менее уверенную общую рамку, которая
-            # охватывает уже найденную собаку с большим запасом.
+            # Общую рамку отбрасываем, если она заметно больше вложенной.
             if coverage >= 0.8 and area_a >= 1.4 * area_b:
                 duplicate = True
                 break
@@ -131,9 +124,10 @@ def _dedupe(xyxy, conf, threshold=0.6):
 
 
 def _combine(image, first, mirrored):
-    """Склеивает находки прямого и зеркального прохода."""
+    """Объединяет находки прямого и зеркального проходов в координатах исходного фото."""
     boxes = torch.cat([first.boxes.data, mirrored.boxes.data])
     from_mirror = len(first.boxes)
+    # Переводим координаты зеркальных рамок обратно в исходные.
     boxes[from_mirror:, 0] = image.width - boxes[from_mirror:, 0]
     boxes[from_mirror:, 2] = image.width - boxes[from_mirror:, 2]
     boxes[from_mirror:, [0, 2]] = boxes[from_mirror:, [2, 0]].clone()
@@ -142,7 +136,7 @@ def _combine(image, first, mirrored):
 
 
 def _is_textured(image, box, min_std=8.0):
-    """Отсекает рамки на почти однотонном фоне (пустой кадр, лист бумаги)."""
+    """Проверяет контраст внутри рамки: однотонный фон не считается собакой."""
     x1, y1, x2, y2 = (int(round(float(value))) for value in box)
     x1, y1 = max(0, x1), max(0, y1)
     x2, y2 = min(image.width, x2), min(image.height, y2)
@@ -153,7 +147,7 @@ def _is_textured(image, box, min_std=8.0):
 
 
 def _age(models, image, box):
-    """Возвращает «щенок» или «взрослая» и уверенность в этом ответе."""
+    """Определяет возраст по расширенному кропу рамки и усредняет два набора весов."""
     if not models:
         return "—", 0.0
     x1, y1, x2, y2 = (float(value) for value in box)
@@ -170,6 +164,7 @@ def _age(models, image, box):
             patch, imgsz=AGE_SIZE, device="cpu", verbose=False
         )[0]
         values.append(float(result.probs.data[_puppy_index(model)]))
+    # Усредняем вероятность щенка по всем доступным моделям.
     puppy = sum(values) / len(values)
     if puppy >= AGE_THRESHOLD:
         return "щенок", puppy
@@ -177,7 +172,7 @@ def _age(models, image, box):
 
 
 def _annotate(image, boxes, names):
-    """Рисует рамки цветом породы и подписывает уверенность."""
+    """Рисует рамки цветом породы и подписи с уверенностью."""
     canvas = image.copy()
     draw = ImageDraw.Draw(canvas)
     width, height = canvas.size
@@ -194,6 +189,7 @@ def _annotate(image, boxes, names):
         x2, y2 = min(width - 1, round(x2)), min(height - 1, round(y2))
         draw.rectangle([x1, y1, x2, y2], outline=color, width=line)
 
+        # Подпись ставим над рамкой, а если не помещается — внутри.
         label = f"{name} {score:.2f}"
         left, top, right, bottom = draw.textbbox((0, 0), label, font=font)
         text_w, text_h = right - left, bottom - top
@@ -217,21 +213,23 @@ def _annotate(image, boxes, names):
 
 
 def create_app(weights):
-    # Загружаем модели один раз при запуске сервера.
+    """Создаёт FastAPI-приложение и загружает модели один раз при старте."""
     model = YOLO(str(weights))
     age_models = _load_age_models()
     app = FastAPI(title="Детектирование собак и классификация пород")
 
+    # Главная страница; HEAD нужен health-check хостинга.
     @app.api_route("/", methods=["GET", "HEAD"])
     def home():
         return FileResponse(ROOT / "templates" / "dogs.html")
 
+    # Принимает бинарный JPG/PNG и порог уверенности, возвращает JSON с рамками.
     @app.post("/detect")
     def detect(
         photo: bytes = Body(media_type="application/octet-stream"),
         confidence: float = Query(0.05, ge=0.01, le=1),
     ):
-        # Читаем фотографию, учитывая поворот из её метаданных.
+        # Читаем JPG/PNG с учётом EXIF-поворота.
         try:
             with open_image(BytesIO(photo), formats=("JPEG", "PNG")) as source:
                 image = ImageOps.exif_transpose(source).convert("RGB")
@@ -241,23 +239,17 @@ def create_app(weights):
             ) from None
 
         def predict(picture, threshold):
+            """Один проход детектора с заданным порогом."""
             return model.predict(
                 picture, conf=threshold, imgsz=IMAGE_SIZE, device="cpu", verbose=False
             )[0]
 
-        # Порода не должна зависеть от того, с какой стороны сделан снимок.
-        # Второй проход по отражённой копии повышает устойчивость на малом
-        # наборе; рамки возвращаются в координаты исходного фото, а затем
-        # почти одинаковые находки склеиваются.
+        # Прямой и зеркальный проходы: порода не зависит от стороны снимка, дубли рамок склеиваются.
         first = predict(image, confidence)
         mirrored = predict(ImageOps.mirror(image), confidence)
         boxes = _combine(image, first, mirrored)
 
-        # Низкий порог на полном кадре иногда теряет породу: собака в
-        # шлейке на снегу занимает мало места, и морда теряет детали.
-        # Тогда находим собаку с запасом по порогу, вырезаем её и проверяем
-        # фрагмент ещё раз, в том числе зеркально. Рамка остаётся общей,
-        # а порода и уверенность берутся из увеличенного фрагмента.
+        # Если на полном кадре пусто, ищем собаку с низким порогом и уточняем породу по кропу.
         if len(boxes) == 0 and confidence > 0.03:
             probe_first = predict(image, 0.03)
             probe_mirror = predict(ImageOps.mirror(image), 0.03)
@@ -278,8 +270,7 @@ def create_app(weights):
                             [[x1, y1, x2, y2, refined[4], refined[5]]]
                         )
 
-        # Пустой или почти однотонный кадр не должен давать «собаку»:
-        # проверяем, что внутри рамки есть заметный перепад яркости.
+        # Отбрасываем рамки на пустом или однотонном фоне.
         if len(boxes) > 0:
             keep = [
                 index
@@ -288,8 +279,7 @@ def create_app(weights):
             ]
             boxes = boxes[keep] if keep else boxes[:0]
 
-        # Рисуем всегда на исходном снимке, даже если рамки нашлись
-        # только в зеркальном проходе или после кроп-проверки.
+        # Итоговые рамки переносим в результат исходного снимка.
         result = first
         result.boxes = Boxes(boxes, result.orig_shape)
 
@@ -298,6 +288,7 @@ def create_app(weights):
         conf = result.boxes.conf.cpu().numpy()
         cls = result.boxes.cls.cpu().numpy()
 
+        # Карточки находок: порода, возраст, прогноз роста/веса и размеры рамки.
         detections = []
         classes = {}
         frame_area = image.width * image.height
@@ -323,6 +314,7 @@ def create_app(weights):
             )
         detections.sort(key=lambda item: item["confidence"], reverse=True)
 
+        # Аннотированное фото возвращаем в JSON как base64 JPEG.
         jpeg = BytesIO()
         _annotate(image, boxes, names).save(jpeg, format="JPEG", quality=92)
 
@@ -336,18 +328,16 @@ def create_app(weights):
     return app
 
 
+# Основные веса детектора; app создаётся при импорте для uvicorn app_dogs:app.
 WEIGHTS = ROOT / "weights" / "dog_best.pt"
 if not WEIGHTS.exists():
     raise RuntimeError(f"Не найден файл весов: {WEIGHTS}")
 
-# Приложение создаётся при импорте, поэтому его можно запускать стандартно:
-# uvicorn app_dogs:app --host 0.0.0.0 --port $PORT
 app = create_app(WEIGHTS)
 
 
 if __name__ == "__main__":
-    # Локальный запуск: python app_dogs.py. На хостинге используется
-    # команда uvicorn app_dogs:app --host 0.0.0.0 --port $PORT.
+    # Локальный запуск: python app_dogs.py (127.0.0.1:8000).
     uvicorn.run(
         app,
         host=os.environ.get("HOST", "127.0.0.1"),

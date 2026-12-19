@@ -1,9 +1,7 @@
-"""Обучает классификатор возраста «щенок / взрослая» на основе YOLO26n-cls.
+"""Обучает классификатор возраста «щенок / взрослая» (YOLO26n-cls).
 
-Скрипт собирает кропы собак из двух источников: фотографии возрастов в
-``dataset/age`` и размеченные снимки основного датасета. Кропы сохраняются
-в ``dataset/age_cls`` в формате, который ожидает Ultralytics, после чего
-обучается лёгкая классификационная модель YOLO26n-cls.
+Кропы собак собираются из dataset/age/ и размеченных снимков основного
+датасета в dataset/age_cls/, затем обучается модель YOLO26n-cls.
 """
 
 import os
@@ -160,18 +158,20 @@ def main():
     if not BASE.exists():
         raise SystemExit(f"Нет предобученной основы: {BASE}")
 
+    # 1. Загружаем детектор и собираем кропы собак.
     detector = YOLO(str(DETECTOR))
     detector.model.eval()
-
     items = downloaded_crops(detector) + local_crops()
+
+    # 2. Делим кропы по источникам, чтобы фото не попало в обе выборки.
     train_items, val_items = split_items(items)
     print("train", len(train_items), "val", len(val_items))
-
     if CROPS.exists():
         shutil.rmtree(CROPS)
     write_crops(train_items, CROPS / "train")
     write_crops(val_items, CROPS / "val")
 
+    # 3. Обучаем классификатор YOLO26n-cls на кропах.
     model = YOLO(str(BASE))
     model.train(
         data=str(CROPS),
@@ -195,10 +195,10 @@ def main():
         verbose=False,
     )
 
+    # 4. Проверяем на val и сохраняем веса с резервом.
     best = ROOT / "runs" / "age_cls" / "weights" / "best.pt"
     trained = YOLO(str(best))
     report(trained)
-
     if HEAD.exists() and PREV != HEAD:
         shutil.copyfile(HEAD, PREV)
     shutil.copyfile(best, HEAD)

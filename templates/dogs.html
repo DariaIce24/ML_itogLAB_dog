@@ -565,6 +565,7 @@
         </ul>
     </section>
 
+    <!-- Этапы работы сервиса -->
     <section class="strip" aria-label="Как работает сервис">
         <div><b>01</b><span>YOLO26n находит каждую собаку на снимке</span></div>
         <div><b>02</b><span>Определяет породу по трём классам</span></div>
@@ -573,6 +574,7 @@
     </section>
 
     <section id="studio" class="studio-grid" aria-label="Проверка фотографии">
+        <!-- Загрузка фото, порог уверенности и выбор породы -->
         <form id="form" class="control-card">
             <div class="control-section">
                 <div class="control-head">
@@ -637,6 +639,7 @@
             <p class="control-hint"><b>JPG или PNG.</b> Обработка идёт на сервере сервиса.<br>Фото не сохраняется после ответа.</p>
         </form>
 
+        <!-- Результат: фото с рамками и карточки находок -->
         <div class="result-card">
             <div class="result-top">
                 <div>
@@ -738,6 +741,7 @@
         canvas.style.removeProperty('--shot');
     }
 
+    // Проверка формата и предпросмотр выбранного файла.
     function showFile(file) {
         if (!file) return;
         if (!/^image\/(jpeg|png)$/.test(file.type)) {
@@ -754,6 +758,7 @@
         resetResult();
     }
 
+    // Ползунок и кнопки-пресеты порога уверенности.
     function setConfidence(value) {
         confidence.value = value;
         confOut.textContent = Number(value).toFixed(2).replace('.', ',');
@@ -767,6 +772,7 @@
         });
     }
 
+    // Карточки находок: порода, возраст, прогноз и размеры рамки.
     function renderFound(items) {
         found.innerHTML = items.map(item => {
             const [text, kind] = breedLabel(item.breed);
@@ -823,6 +829,7 @@
     presets.forEach(btn => btn.addEventListener('click', () => setConfidence(btn.dataset.conf)));
     setConfidence(0.05);
 
+    // Отправка фото на /detect и вывод рамок и карточек.
     form.addEventListener('submit', async event => {
         event.preventDefault();
         if (!currentFile) {
